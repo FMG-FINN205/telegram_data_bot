@@ -7,7 +7,7 @@ Bot Telegram phân phát dữ liệu theo từng dòng. Admin nạp dữ liệu 
 - Mỗi dòng dữ liệu chỉ được gửi đúng 1 lần.
 - Lưu lịch sử user nhận dữ liệu trong SQLite.
 - Admin quản lý dữ liệu, cooldown, giới hạn lượt lấy, trạng thái bot và user.
-- Hỗ trợ chế độ miễn phí/trả phí bằng cờ `is_premium`.
+- Hỗ trợ chế độ miễn phí/trả phí bằng cờ `is_premium`; user Premium bỏ qua cooldown và giới hạn số lần lấy.
 - Có giới hạn upload file để giảm rủi ro nghẽn tài nguyên.
 - Lệnh xóa toàn bộ yêu cầu xác nhận bằng `/cleardata all confirm`.
 
@@ -66,11 +66,11 @@ Bot sẽ dừng khi thiếu `BOT_TOKEN` hoặc `ADMIN_IDS` để tránh chạy p
 - `/history [n]` — xem các dòng đã gửi gần nhất.
 - `/cleardata` — xóa dữ liệu chưa gửi.
 - `/cleardata all confirm` — xóa toàn bộ dữ liệu, gồm dữ liệu đã gửi.
-- `/setcooldown <giờ>` — đặt thời gian chờ giữa hai lần `/get`.
-- `/setmaxreq <n>` — đặt giới hạn số lần lấy cho mỗi user.
+- `/setcooldown <time>` — đặt cooldown bằng `s`, `m`, `h` như `30s`, `15m`, `2h`.
+- `/setmaxreq <n>` — đặt giới hạn số lần lấy cho user thường; Premium không bị giới hạn.
 - `/setmode free|paid` — chuyển chế độ miễn phí/trả phí.
 - `/togglebot` — bật/tắt bot.
-- `/users`, `/userinfo`, `/ban`, `/unban`, `/resetuser`, `/setpremium` — quản lý user.
+- `/users`, `/userinfo`, `/ban`, `/unban`, `/resetuser`, `/setpremium` — quản lý user; `/setpremium <id> on` cho user bỏ qua cooldown và giới hạn lượt.
 
 ## Bảo mật
 

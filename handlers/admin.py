@@ -10,7 +10,7 @@ QUẢN LÝ DỮ LIỆU:
   /stats               — Thống kê tổng quan
 
 CÀI ĐẶT:
-  /setcooldown <h>     — Đặt giờ chờ giữa 2 lần lấy (h có thể là thập phân: 0.5)
+  /setcooldown <time>  — Đặt cooldown: 30s, 15m, 2h
   /setmaxreq <n>       — Số lần lấy tối đa / user (0 = không giới hạn)
   /setmode free|paid   — Chuyển chế độ miễn phí / trả phí
   /togglebot           — Bật/tắt bot
@@ -38,7 +38,7 @@ from telegram.ext import ContextTypes
 
 from config import MAX_UPLOAD_BYTES, MAX_UPLOAD_ROWS
 from database import Database
-from utils.checks import is_admin
+from utils.checks import format_duration, get_cooldown_seconds, is_admin, parse_duration_to_seconds
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -110,7 +110,7 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     stats = db.get_stats()
     cfg   = db.get_all_settings()
 
-    cooldown = cfg.get("cooldown_hours", "?")
+    cooldown = format_duration(get_cooldown_seconds(db))
     max_req  = cfg.get("max_requests_per_user", "0")
     mode     = "🆓 Miễn phí" if cfg.get("is_free_mode") == "1" else "💳 Trả phí"
     active   = "✅ Hoạt động" if cfg.get("bot_active") == "1" else "⏸ Tạm ngưng"
@@ -123,7 +123,7 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         f"  Còn lại: <b>{stats['remaining']}</b>\n\n"
         f"👥 Người dùng: {stats['users_count']}\n\n"
         f"⚙️ <b>Cài đặt:</b>\n"
-        f"  Cooldown: {cooldown}h\n"
+        f"  Cooldown: {cooldown}\n"
         f"  Giới hạn lần/user: {'∞' if max_req == '0' else max_req}\n"
         f"  Chế độ: {mode}\n"
         f"  Bot: {active}"
@@ -163,26 +163,26 @@ async def cmd_setcooldown(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     if not _guard(update):
         return
 
-    db   = _db(context)
+    db = _db(context)
     args = context.args or []
 
     if not args:
-        current = db.get("cooldown_hours")
+        current = format_duration(get_cooldown_seconds(db))
         await update.message.reply_html(
-            f"⏱ Cooldown hiện tại: <b>{current}h</b>\n"
-            "Dùng: <code>/setcooldown &lt;giờ&gt;</code>\n"
-            "Ví dụ: <code>/setcooldown 6</code> hoặc <code>/setcooldown 0.5</code>"
+            f"⏱ Cooldown hiện tại: <b>{current}</b>\n"
+            "Dùng: <code>/setcooldown &lt;thời_gian&gt;</code>\n"
+            "Ví dụ: <code>/setcooldown 30s</code>, <code>/setcooldown 15m</code>, <code>/setcooldown 2h</code>"
         )
         return
 
     try:
-        hours = float(args[0])
-        if hours < 0:
-            raise ValueError
-        db.set("cooldown_hours", str(hours))
-        await update.message.reply_text(f"✅ Cooldown đã đặt: {hours}h")
+        seconds = parse_duration_to_seconds(args[0])
+        db.set("cooldown_seconds", str(seconds))
+        await update.message.reply_text(f"✅ Cooldown đã đặt: {format_duration(seconds)}")
     except ValueError:
-        await update.message.reply_text("❌ Giá trị không hợp lệ. Nhập số giờ (vd: 6 hoặc 0.5).")
+        await update.message.reply_text(
+            "❌ Giá trị không hợp lệ. Dùng số kèm đơn vị: s=giây, m=phút, h=giờ. Ví dụ: 30s, 15m, 2h."
+        )
 
 
 async def cmd_setmaxreq(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -250,14 +250,16 @@ async def cmd_settings(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if not _guard(update):
         return
 
-    cfg  = _db(context).get_all_settings()
+    db = _db(context)
+    cfg = db.get_all_settings()
     mode = "🆓 Miễn phí" if cfg.get("is_free_mode") == "1" else "💳 Trả phí"
     bot  = "✅ Bật" if cfg.get("bot_active") == "1" else "⏸ Tắt"
     max_r = cfg.get("max_requests_per_user", "0")
+    cooldown = format_duration(get_cooldown_seconds(db))
 
     await update.message.reply_html(
         f"⚙️ <b>Cài đặt hiện tại</b>\n\n"
-        f"⏱ Cooldown: <b>{cfg.get('cooldown_hours', '?')}h</b>\n"
+        f"⏱ Cooldown: <b>{cooldown}</b>\n"
         f"🔢 Giới hạn lần/user: <b>{'∞' if max_r == '0' else max_r}</b>\n"
         f"💳 Chế độ: <b>{mode}</b>\n"
         f"🤖 Bot: <b>{bot}</b>"
@@ -471,7 +473,7 @@ async def cmd_adminhelp(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         "  📄 Gửi file .txt               — Upload hàng loạt\n\n"
 
         "⚙️ <b>Cài đặt:</b>\n"
-        "<code>/setcooldown &lt;h&gt;</code>     — Giờ chờ giữa 2 lần lấy\n"
+        "<code>/setcooldown &lt;time&gt;</code>  — Cooldown: 30s, 15m, 2h\n"
         "<code>/setmaxreq &lt;n&gt;</code>       — Giới hạn lần/user (0=∞)\n"
         "<code>/setmode free|paid</code>   — Chuyển chế độ\n"
         "<code>/togglebot</code>           — Bật/tắt bot\n"

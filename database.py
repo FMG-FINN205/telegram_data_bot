@@ -15,7 +15,8 @@ from typing import Optional
 
 # ── Giá trị mặc định cho settings ────────────────────────────────────────────
 DEFAULT_SETTINGS: dict[str, str] = {
-    "cooldown_hours":        "6",      # giờ chờ giữa 2 lần /get
+    "cooldown_seconds":      "21600",  # 6 giờ, tính bằng giây
+    "cooldown_hours":        "6",      # legacy: giữ để migrate DB cũ
     "max_requests_per_user": "0",      # 0 = không giới hạn
     "is_free_mode":          "1",      # 1=miễn phí, 0=trả phí
     "bot_active":            "1",      # 1=bật, 0=tắt

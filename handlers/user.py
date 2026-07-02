@@ -10,7 +10,7 @@ from telegram.ext import ContextTypes
 
 from config import REQUIRED_GROUP_ID, REQUIRED_GROUP_LINK
 from database import Database
-from utils.checks import can_access_free, check_cooldown, check_max_requests, fmt_remaining
+from utils.checks import can_access_free, check_cooldown, check_max_requests, fmt_remaining, format_duration, get_cooldown_seconds
 
 CB_GET = "user:get"
 CB_STATUS = "user:status"
@@ -31,7 +31,7 @@ def _db(ctx: ContextTypes.DEFAULT_TYPE) -> Database:
 
 def _user_menu() -> InlineKeyboardMarkup:
     buttons = [
-        [InlineKeyboardButton("📦 Lấy dữ liệu", callback_data=CB_GET)],
+        [InlineKeyboardButton("📦 Nhận tài khoản", callback_data=CB_GET)],
         [
             InlineKeyboardButton("📊 Trạng thái", callback_data=CB_STATUS),
             InlineKeyboardButton("❓ Hướng dẫn", callback_data=CB_HELP),
@@ -100,7 +100,7 @@ async def _send_welcome(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     await _reply(
         update,
         f"👋 Xin chào, <b>{html.escape(u.first_name)}</b>!\n\n"
-        "🤖 Bot phân phát dữ liệu — mỗi dòng chỉ gửi đến <b>một người duy nhất</b>.\n\n"
+        "🤖 Bot cung cấp tài khoản free — mỗi tài khoản chỉ gửi đến <b>một người duy nhất</b>.\n\n"
         "Dùng các nút bên dưới để thao tác nhanh:",
         html_mode=True,
     )
@@ -110,10 +110,10 @@ async def _send_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     await _reply(
         update,
         "📖 <b>Hướng dẫn sử dụng</b>\n\n"
-        "📦 <b>Lấy dữ liệu</b> — nhận 1 dòng nếu còn dữ liệu.\n"
-        "📊 <b>Trạng thái</b> — xem lượt đã lấy, cooldown và dữ liệu còn lại.\n"
-        "👥 <b>Vào nhóm</b> — tham gia nhóm bắt buộc trước khi lấy dữ liệu.\n\n"
-        "⚠️ Mỗi dòng dữ liệu chỉ được gửi <b>một lần</b> và không thể gửi lại.\n"
+        "📦 <b>Lấy dữ liệu</b> — nhận 1 tài khoản nếu còn dữ liệu.\n"
+        "📊 <b>Trạng thái</b> — xem lượt đã lấy, cooldown và tài khoản còn lại.\n"
+        "👥 <b>Vào nhóm</b> — tham gia nhóm bắt buộc trước khi lấy tài khoản.\n\n"
+        "⚠️ Mỗi tài khoản chỉ được gửi <b>một lần</b> và không thể gửi lại.\n"
         "🔐 Bot kiểm tra thành viên nhóm mỗi lần lấy dữ liệu để chống tham gia rồi rời nhóm.",
         html_mode=True,
     )
@@ -126,20 +126,21 @@ async def _send_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     user = db.get_user(u.id)
 
     stats = db.get_stats()
-    cooldown_h = float(db.get("cooldown_hours") or "6")
+    cooldown_seconds = get_cooldown_seconds(db)
     max_req = int(db.get("max_requests_per_user") or "0")
     is_free = db.get("is_free_mode") == "1"
     in_group = await _is_required_group_member(update, context)
+    is_premium = bool(user and user["is_premium"])
 
-    next_allowed_str = "✅ Ngay bây giờ"
-    if user:
-        next_at = check_cooldown(user, cooldown_h)
+    next_allowed_str = "💎 Premium — không cần chờ" if is_premium else "✅ Ngay bây giờ"
+    if user and not is_premium:
+        next_at = check_cooldown(user, cooldown_seconds)
         if next_at:
             next_allowed_str = f"⏳ {next_at.strftime('%H:%M  %d/%m/%Y')} (còn {fmt_remaining(next_at)})"
 
     req_count = user["request_count"] if user else 0
-    req_info = f"{req_count}" + (f" / {max_req}" if max_req > 0 else " (không giới hạn)")
-    account_type = "💎 Premium" if (user and user["is_premium"]) else ("🆓 Miễn phí" if is_free else "🔒 Cần trả phí")
+    req_info = f"{req_count} (Premium — không giới hạn)" if is_premium else f"{req_count}" + (f" / {max_req}" if max_req > 0 else " (không giới hạn)")
+    account_type = "💎 Premium" if is_premium else ("🆓 Miễn phí" if is_free else "🔒 Cần trả phí")
     group_status = "✅ Đã tham gia" if in_group else "❌ Chưa tham gia"
 
     await _reply(
@@ -148,10 +149,10 @@ async def _send_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         f"👤 ID: <code>{u.id}</code>\n"
         f"🏷 Tài khoản: {account_type}\n"
         f"👥 Nhóm bắt buộc: <b>{group_status}</b>\n"
-        f"📦 Dữ liệu còn lại: <b>{stats['remaining']}</b>\n"
+        f"📦 tài khoản còn lại: <b>{stats['remaining']}</b>\n"
         f"🔢 Số lần đã lấy: <b>{req_info}</b>\n"
         f"⏰ Có thể lấy tiếp: {next_allowed_str}\n"
-        f"⏱ Cooldown hiện tại: <b>{cooldown_h}h</b>",
+        f"⏱ Cooldown hiện tại: <b>{'Premium bỏ qua' if is_premium else format_duration(cooldown_seconds)}</b>",
         html_mode=True,
     )
 
@@ -182,9 +183,11 @@ async def _send_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         )
         return
 
-    cooldown_h = float(db.get("cooldown_hours") or "6")
-    if user:
-        next_at = check_cooldown(user, cooldown_h)
+    is_premium = bool(user and user["is_premium"])
+
+    cooldown_seconds = get_cooldown_seconds(db)
+    if user and not is_premium:
+        next_at = check_cooldown(user, cooldown_seconds)
         if next_at:
             await _reply(
                 update,
@@ -195,10 +198,10 @@ async def _send_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             return
 
     max_req = int(db.get("max_requests_per_user") or "0")
-    if user and check_max_requests(user, max_req):
+    if user and not is_premium and check_max_requests(user, max_req):
         await _reply(
             update,
-            f"🚫 Bạn đã đạt giới hạn <b>{max_req} lần</b> lấy dữ liệu.\n"
+            f"🚫 Bạn đã đạt giới hạn <b>{max_req} lần</b> lấy tài khoản.\n"
             "Liên hệ admin để được hỗ trợ hoặc nâng cấp.",
             html_mode=True,
         )
@@ -208,11 +211,11 @@ async def _send_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     if row:
         await _reply(
             update,
-            f"✅ <b>Dữ liệu của bạn:</b>\n\n<code>{html.escape(row['content'])}</code>",
+            f"✅ <b>tài khoản của bạn:</b>\n\n<code>{html.escape(row['content'])}</code>",
             html_mode=True,
         )
     else:
-        await _reply(update, "📭 Hiện tại không còn dữ liệu nào.\nVui lòng thử lại sau.")
+        await _reply(update, "📭 Hiện tại không còn tài khoản nào.\nVui lòng thử lại sau.")
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -243,6 +246,6 @@ async def handle_user_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         await _send_help(update, context)
     elif query.data == CB_CHECK_GROUP:
         if await _is_required_group_member(update, context):
-            await _reply(update, "✅ Bạn đã tham gia nhóm. Bây giờ có thể lấy dữ liệu.")
+            await _reply(update, "✅ Bạn đã tham gia nhóm. Bây giờ có thể lấy tài khoản.")
         else:
             await _require_group_or_reply(update, context)
